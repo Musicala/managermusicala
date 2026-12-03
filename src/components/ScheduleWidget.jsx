@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Coffee, Timer } from 'lucide-react';
-import { calculateBreaks, isLunchItem } from '../utils/breaks';
+import { calculateBreaks, collectAdminBreakReminders, isLunchItem } from '../utils/breaks';
 import { weekDateForDay } from '../services/scheduleService';
 import { getTodayName, nowMinutes, timeToMinutes, durationLabel } from '../utils/time';
 import { scheduleItemMatchesAssistant } from '../utils/normalize';
 import { assetUrl } from '../utils/assets';
 
-export default function ScheduleWidget({ schedule, breakOverrides, user, settings = {} }) {
+export default function ScheduleWidget({ schedule, assistants = [], breakOverrides, user, settings = {} }) {
+  const lastAdminReminder = useRef({ scope: null, keys: new Set() });
   const [tick, setTick] = useState(Date.now());
   const [inAppNotifications, setInAppNotifications] = useState(() => readStoredNotifications(user));
   const [notificationPermission, setNotificationPermission] = useState(() => {
@@ -58,6 +59,28 @@ export default function ScheduleWidget({ schedule, breakOverrides, user, setting
 
     return { day, currentMinute, current, nextTask, firstTask, lunch, lastTask, nextBreak, breaks };
   }, [schedule, user, tick, settings, breakOverrides]);
+
+  useEffect(() => {
+    if (user?.role !== 'admin' || !settings.notificationsEnabled) return;
+    const date = weekDateForDay(data.day, new Date(tick));
+    const scope = JSON.stringify([notificationStorageKey(user), date, data.currentMinute]);
+    if (lastAdminReminder.current.scope !== scope) {
+      lastAdminReminder.current = { scope, keys: new Set(readStoredNotifications(user).map(item => item.key)) };
+    }
+    const reminders = collectAdminBreakReminders(schedule, assistants, data.day, settings, breakOverrides, date, data.currentMinute);
+    for (const reminder of reminders) {
+      if (lastAdminReminder.current.keys.has(reminder.key)) continue;
+      lastAdminReminder.current.keys.add(reminder.key);
+      deliverNotification({
+        ...reminder,
+        settings,
+        user,
+        addInAppNotification: notification => {
+          setInAppNotifications(current => storeNotifications(user, [notification, ...current]));
+        }
+      });
+    }
+  }, [assistants, breakOverrides, data.day, data.currentMinute, schedule, settings, tick, user]);
 
   useEffect(() => {
     if (user?.role === 'admin' || !settings.notificationsEnabled) return;
@@ -149,6 +172,11 @@ export default function ScheduleWidget({ schedule, breakOverrides, user, setting
             <div>
               <strong>Modo administrador</strong>
               <span>Gestiona horarios, usuarios, importacion y herramientas.</span>
+              {settings.notificationsEnabled && notificationPermission === 'default' && (
+                <button className="btn ghost small" type="button" onClick={requestNotificationPermission}>
+                  Activar avisos del navegador
+                </button>
+              )}
             </div>
           </div>
         </section>
@@ -268,10 +296,14 @@ function deliverNotification({ key, message, type, target, settings, user, addIn
   addInAppNotification(notification);
 
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-    new Notification(message.title, {
-      body: message.body,
-      icon: assetUrl('logo.png')
-    });
+    try {
+      new Notification(message.title, {
+        body: message.body,
+        icon: assetUrl('logo.png')
+      });
+    } catch {
+      // La notificación dentro del Manager ya se registró.
+    }
   }
   const canPlaySound = (settings.soundEnabled || forceSound) && user?.role !== 'admin';
   if (canPlaySound) {

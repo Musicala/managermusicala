@@ -311,7 +311,7 @@ export default function App() {
           )}
 
           {(effectiveProfile.role === ROLES.ADMIN || effectiveProfile.role === ROLES.ASISTENTE) && (
-            <ScheduleWidget schedule={scenarioSchedule} breakOverrides={breakOverrides} user={effectiveProfile} settings={managerSettings} />
+            <ScheduleWidget schedule={scenarioSchedule} assistants={previewUsers} breakOverrides={breakOverrides} user={effectiveProfile} settings={managerSettings} />
           )}
 
           {activeView === 'tools' && (

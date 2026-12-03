@@ -1,4 +1,4 @@
-import { buildAssistantIdentityKeys, normalizeDay, normalizeText, scheduleItemMatchesAssistant } from './normalize';
+import { buildAssistantIdentityKeys, normalizeDay, normalizeKey, normalizeText, scheduleItemMatchesAssistant } from './normalize';
 import { getTodayName, minutesToTime, nowMinutes, sortSchedule, timeToMinutes } from './time';
 
 export const ACTIVE_BREAK_DURATION_MINUTES = 10;
@@ -260,4 +260,40 @@ export function getNextBreak(scheduleItems, assistantIdentity, day = getTodayNam
   return calculateBreaks(scheduleItems, assistantIdentity, day, config)
     .filter(item => timeToMinutes(item.startTime) >= currentMinute)
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime))[0] || null;
+}
+
+export function collectAdminBreakReminders(schedule, assistants, day, settings, overrides, date, minute) {
+  const reminders = new Map();
+  const todaysTasks = schedule.filter(item => item.active !== false && normalizeDay(item.day) === normalizeDay(day));
+  for (const assistant of assistants) {
+    const [assistantKey] = buildAssistantIdentityKeys(assistant);
+    if (!assistantKey) continue;
+
+    const scheduledRest = todaysTasks
+      .filter(item => timeToMinutes(item.startTime) === minute + 2 && scheduleItemMatchesAssistant(item, assistant))
+      .map(item => ({
+        ...item,
+        label: isLunchItem({ task: item.task, description: item.category })
+          ? 'Almuerzo'
+          : normalizeKey(item.category) === 'descanso' || /^(descanso|receso)(\b|$)/.test(normalizeKey(item.task))
+            ? 'Descanso'
+            : ''
+      }))
+      .filter(item => item.label);
+    const activeBreaks = calculateBreaks(todaysTasks, assistant, day, settings, overrides, date)
+      .filter(item => timeToMinutes(item.startTime) === minute + 2)
+      .map(item => ({ ...item, label: 'Pausa activa' }));
+
+    for (const item of [...scheduledRest, ...activeBreaks]) {
+      const key = JSON.stringify(['admin-rest', date, assistantKey, item.label, item.startTime]);
+      const name = assistant.displayName || assistant.name || assistant.username || assistant.email;
+      reminders.set(key, {
+        key,
+        target: item,
+        type: item.label === 'Almuerzo' ? 'lunch' : 'break',
+        message: { title: `${item.label} en 2 minutos`, body: `${name} · ${item.startTime}` }
+      });
+    }
+  }
+  return [...reminders.values()];
 }
