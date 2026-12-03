@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Briefcase, CheckCircle2, Circle, Clock, Copy, Link2, Plus, Wand2 } from 'lucide-react';
-import { createScheduleDateOverride, deleteScheduleDateOverride, deleteScheduleTask, deleteScheduleTasks, duplicateScheduleDay, saveScheduleTask, shiftScheduleTasks, weekDateForDay } from '../services/scheduleService';
+import { createScheduleDateOverride, deleteScheduleDateOverride, deleteScheduleTask, deleteScheduleTasks, duplicateScheduleDay, saveActiveBreakOverride, saveScheduleTask, shiftScheduleTasks, weekDateForDay } from '../services/scheduleService';
 import { DEFAULT_MANAGER_SETTINGS, listenTaskTemplates, saveManagerSettings } from '../services/managerConfigService';
 import { connectHub, hubScheduleForDay, listenHubSchedules, listenHubUser, matchHubMember } from '../services/hubService';
 import { calculateBreaks, isLunchItem } from '../utils/breaks';
@@ -9,9 +9,13 @@ import { TIMELINE_END, TIMELINE_START, SLOT_HEIGHT, durationLabel, findOverlaps,
 import { CurrentTimeLine, DayTabs, TimelineCard } from './AssistantSchedule';
 import TaskModal from './TaskModal';
 
-export default function AdminSchedule({ schedule, allSchedule, users, settings }) {
+export default function AdminSchedule({ schedule, allSchedule, breakOverrides, users, settings }) {
   const [day, setDay] = useState(() => DAYS[new Date().getDay() === 0 ? 6 : new Date().getDay() - 1] || 'Lunes');
   const [editing, setEditing] = useState(null);
+  const [editingBreak, setEditingBreak] = useState(null);
+  const [breakTime, setBreakTime] = useState('');
+  const [breakError, setBreakError] = useState('');
+  const [savingBreak, setSavingBreak] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savingScenario, setSavingScenario] = useState(false);
   const [error, setError] = useState('');
@@ -796,6 +800,43 @@ export default function AdminSchedule({ schedule, allSchedule, users, settings }
     }
   }
 
+  async function handleMoveBreak(item, startTime, breaks, fromEditor = false) {
+    if (startTime === item.startTime) {
+      if (fromEditor) setEditingBreak(null);
+      return;
+    }
+    const reportError = fromEditor ? setBreakError : setError;
+    reportError('');
+    setNotice('');
+    const start = timeToMinutes(startTime);
+    const end = start + item.durationMinutes;
+    const overlaps = ({ start: otherStart, end: otherEnd }) => start < otherEnd && end > otherStart;
+    const otherBreaks = breaks.filter(other => other.id !== item.id).map(other => ({
+      start: timeToMinutes(other.startTime),
+      end: timeToMinutes(other.startTime) + other.durationMinutes
+    }));
+    if (startTime !== item.automaticStartTime) {
+      if (!Number.isFinite(start) || start < item.workdayStart || end > item.workdayEnd) {
+        reportError('La pausa debe quedar dentro de la jornada.');
+        return;
+      }
+      if ([...item.lunchRanges, ...otherBreaks].some(overlaps)) {
+        reportError('Elige una hora que no se cruce con el almuerzo ni con otra pausa.');
+        return;
+      }
+    }
+    setSavingBreak(true);
+    try {
+      await saveActiveBreakOverride(item, startTime);
+      setEditingBreak(null);
+      setNotice(`Pausa activa del ${item.scheduleDate} a las ${startTime}.`);
+    } catch (err) {
+      reportError(err.message || 'No se pudo mover la pausa.');
+    } finally {
+      setSavingBreak(false);
+    }
+  }
+
   async function handleScenarioChange(activeScenario) {
     setSavingScenario(true);
     setError('');
@@ -1218,7 +1259,7 @@ export default function AdminSchedule({ schedule, allSchedule, users, settings }
             ].filter(Boolean);
             const analysis = analysisByAssistant[normalizeKey(assistant.email || assistant.name)];
             const items = analysis?.items || [];
-            const breaks = calculateBreaks(schedule, assistant, day, settings);
+            const breaks = calculateBreaks(schedule, assistant, day, settings, breakOverrides, selectedDate);
             return (
               <div className="timeline-column admin-col" key={keys[0]} style={{ height: `${(TIMELINE_END - TIMELINE_START + 1) * SLOT_HEIGHT * 2}px` }}>
                 {hours.map(hour => <div key={hour} className="hour-line" style={{ top: `${(hour - TIMELINE_START) * SLOT_HEIGHT * 2}px` }} />)}
@@ -1234,13 +1275,55 @@ export default function AdminSchedule({ schedule, allSchedule, users, settings }
                     onMove={handleMoveTask}
                   />
                 ))}
-                {breaks.map(item => <TimelineCard key={item.id} item={item} />)}
+                {breaks.map(item => (
+                  <TimelineCard
+                    key={item.id}
+                    item={item}
+                    onClick={() => {
+                      if (savingBreak) return;
+                      setBreakError('');
+                      setBreakTime(item.startTime);
+                      setEditingBreak({ item, breaks });
+                    }}
+                    onMove={savingBreak ? undefined : (pause, startTime) => handleMoveBreak(pause, startTime, breaks)}
+                  />
+                ))}
               </div>
             );
           })}
         </div>
       </div>
 
+      {editingBreak && (
+        <div className="modal-backdrop">
+          <form className="modal-card" role="dialog" aria-modal="true" aria-labelledby="break-edit-title"
+            onSubmit={event => {
+              event.preventDefault();
+              handleMoveBreak(editingBreak.item, breakTime, editingBreak.breaks, true);
+            }}
+            onKeyDown={event => {
+              if (event.key === 'Escape' && !savingBreak) setEditingBreak(null);
+            }}
+          >
+            <h2 id="break-edit-title">Mover pausa activa</h2>
+            <p>{editingBreak.item.assistantName} · {editingBreak.item.scheduleDate}</p>
+            <label>
+              Nueva hora
+              <input autoFocus type="time" required value={breakTime} disabled={savingBreak} onChange={event => setBreakTime(event.target.value)} />
+            </label>
+            {breakError && <p className="form-error" role="alert">{breakError}</p>}
+            <div className="modal-actions">
+              <button className="btn ghost" type="button" disabled={savingBreak} onClick={() => setEditingBreak(null)}>Cancelar</button>
+              {editingBreak.item.startTime !== editingBreak.item.automaticStartTime && (
+                <button className="btn ghost" type="button" disabled={savingBreak}
+                  onClick={() => handleMoveBreak(editingBreak.item, editingBreak.item.automaticStartTime, editingBreak.breaks, true)}
+                >Volver a la hora automática</button>
+              )}
+              <button className="btn primary" type="submit" disabled={savingBreak}>{savingBreak ? 'Guardando…' : 'Guardar'}</button>
+            </div>
+          </form>
+        </div>
+      )}
       {editing && (
         <TaskModal
           task={editing}

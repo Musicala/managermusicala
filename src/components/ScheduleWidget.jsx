@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bell, Coffee, Timer } from 'lucide-react';
-import { calculateBreaks, getNextBreak, isLunchItem } from '../utils/breaks';
+import { calculateBreaks, isLunchItem } from '../utils/breaks';
+import { weekDateForDay } from '../services/scheduleService';
 import { getTodayName, nowMinutes, timeToMinutes, durationLabel } from '../utils/time';
 import { scheduleItemMatchesAssistant } from '../utils/normalize';
 import { assetUrl } from '../utils/assets';
 
-export default function ScheduleWidget({ schedule, user, settings = {} }) {
+export default function ScheduleWidget({ schedule, breakOverrides, user, settings = {} }) {
   const [tick, setTick] = useState(Date.now());
   const [inAppNotifications, setInAppNotifications] = useState(() => readStoredNotifications(user));
   const [notificationPermission, setNotificationPermission] = useState(() => {
@@ -50,11 +51,13 @@ export default function ScheduleWidget({ schedule, user, settings = {} }) {
     const firstTask = sortedToday[0] || null;
     const lunch = sortedToday.find(isLunchItem) || null;
     const lastTask = [...sortedToday].sort((a, b) => timeToMinutes(b.endTime) - timeToMinutes(a.endTime))[0] || null;
-    const nextBreak = getNextBreak(schedule, user, day, currentMinute, settings);
-    const breaks = calculateBreaks(schedule, user, day, settings);
+    const breaks = calculateBreaks(schedule, user, day, settings, breakOverrides, weekDateForDay(day, new Date(tick)));
+    const nextBreak = breaks
+      .filter(item => timeToMinutes(item.startTime) >= currentMinute)
+      .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime))[0] || null;
 
     return { day, currentMinute, current, nextTask, firstTask, lunch, lastTask, nextBreak, breaks };
-  }, [schedule, user, tick, settings]);
+  }, [schedule, user, tick, settings, breakOverrides]);
 
   useEffect(() => {
     if (user?.role === 'admin' || !settings.notificationsEnabled) return;
@@ -214,7 +217,7 @@ export default function ScheduleWidget({ schedule, user, settings = {} }) {
           <div>
             <span>Pausa activa</span>
             <strong>{data.nextBreak ? data.nextBreak.startTime : 'Sin pausa cercana'}</strong>
-            <small>{data.breaks.length ? `${data.breaks.length} calculada(s) hoy` : 'No hay bloque continuo largo'}</small>
+            <small>{data.breaks.length ? `${data.breaks.length} programada(s) hoy` : 'No hay bloque continuo largo'}</small>
           </div>
         </div>
       </section>

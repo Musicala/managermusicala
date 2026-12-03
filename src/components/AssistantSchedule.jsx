@@ -3,8 +3,9 @@ import { CalendarClock } from 'lucide-react';
 import { DAYS, scheduleItemMatchesAssistant } from '../utils/normalize';
 import { blockStyle, getTodayName, layoutOverlaps, minutesToTime, nowMinutes, TIMELINE_END, TIMELINE_START, SLOT_HEIGHT, sortSchedule, timeToMinutes } from '../utils/time';
 import { calculateBreaks } from '../utils/breaks';
+import { weekDateForDay } from '../services/scheduleService';
 
-export default function AssistantSchedule({ schedule, user, settings }) {
+export default function AssistantSchedule({ schedule, breakOverrides, user, settings }) {
   const [day, setDay] = useState(DAYS[new Date().getDay() === 0 ? 6 : new Date().getDay() - 1] || 'Lunes');
 
   const items = useMemo(() => {
@@ -13,9 +14,9 @@ export default function AssistantSchedule({ schedule, user, settings }) {
       .filter(item => item.day === day)
       .filter(item => scheduleItemMatchesAssistant(item, user))
       .sort(sortSchedule);
-    const breaks = calculateBreaks(schedule, user, day, settings);
+    const breaks = calculateBreaks(schedule, user, day, settings, breakOverrides, weekDateForDay(day));
     return [...own, ...breaks].sort(sortSchedule);
-  }, [schedule, user, day, settings]);
+  }, [schedule, user, day, settings, breakOverrides]);
 
   return (
     <section className="module-card">
@@ -140,9 +141,9 @@ export function TimelineCard({ item, onClick, onMove, layout, conflict = false }
   }
 
   function handlePointerDown(event) {
-    if (!onMove || isBreak || event.button !== 0) return;
+    if (!onMove || event.button !== 0) return;
     const start = timeToMinutes(item.startTime);
-    const end = timeToMinutes(item.endTime);
+    const end = isBreak ? start + item.durationMinutes : timeToMinutes(item.endTime);
     if (!Number.isFinite(start) || !Number.isFinite(end)) return;
     dragRef.current = { pointerId: event.pointerId, originY: event.clientY, start, end, moved: false };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -175,9 +176,9 @@ export function TimelineCard({ item, onClick, onMove, layout, conflict = false }
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     const preview = dragPreviewRef.current;
-    if (drag.moved && preview) {
+    if (drag.moved && preview && event.type !== 'pointercancel') {
       suppressClickRef.current = true;
-      await onMove(item, preview.startTime, preview.endTime);
+      await onMove?.(item, preview.startTime, preview.endTime);
       window.setTimeout(() => { suppressClickRef.current = false; }, 0);
     }
     dragPreviewRef.current = null;
@@ -201,7 +202,7 @@ export function TimelineCard({ item, onClick, onMove, layout, conflict = false }
       onPointerCancel={finishDrag}
       type="button"
     >
-      <strong>{isBreak ? `${item.task} · ${item.startTime}` : item.task}</strong>
+      <strong>{isBreak ? `${item.task} · ${shownStart}` : item.task}</strong>
       {!isBreak && <span>{shownStart}{shownEnd ? ` - ${shownEnd}` : ''}</span>}
       {!isBreak && item.description && <small title={item.description}>{item.description}</small>}
       {minutes > 0 && !isBreak && <em>{minutes} min</em>}

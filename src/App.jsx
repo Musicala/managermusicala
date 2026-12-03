@@ -180,11 +180,15 @@ export default function App() {
   }, [buttons, effectiveIsAdmin, effectiveProfile?.buttonAccess]);
 
   const currentUserName = normalizeText(effectiveProfile?.displayName || authUser?.displayName || authUser?.email);
+  const { scheduleTasks, breakOverrides } = useMemo(() => ({
+    scheduleTasks: schedule.filter(item => item.type !== 'activeBreakOverride'),
+    breakOverrides: schedule.filter(item => item.type === 'activeBreakOverride')
+  }), [schedule]);
   const scenarioSchedule = useMemo(() => {
     const activeScenario = normalizeText(managerSettings.activeScenario || 'normal').toLowerCase();
-    const scenarioRows = schedule.filter(item => normalizeText(item.scenario || 'normal').toLowerCase() === activeScenario);
+    const scenarioRows = scheduleTasks.filter(item => normalizeText(item.scenario || 'normal').toLowerCase() === activeScenario);
     return resolveScheduleForCurrentWeek(scenarioRows);
-  }, [schedule, managerSettings.activeScenario]);
+  }, [scheduleTasks, managerSettings.activeScenario]);
   const canManageCertificates = effectiveProfile?.role === ROLES.ADMIN || effectiveProfile?.role === ROLES.ASISTENTE;
   const pendingCertificatesCount = useMemo(() => {
     return certificates.filter(item => (item.status || 'pendiente') === 'pendiente').length;
@@ -307,7 +311,7 @@ export default function App() {
           )}
 
           {(effectiveProfile.role === ROLES.ADMIN || effectiveProfile.role === ROLES.ASISTENTE) && (
-            <ScheduleWidget schedule={scenarioSchedule} user={effectiveProfile} settings={managerSettings} />
+            <ScheduleWidget schedule={scenarioSchedule} breakOverrides={breakOverrides} user={effectiveProfile} settings={managerSettings} />
           )}
 
           {activeView === 'tools' && (
@@ -316,8 +320,8 @@ export default function App() {
           {activeView === 'work-notes' && canManageCertificates && (
             <WorkNotes authUser={authUser} userName={currentUserName} isAdmin={effectiveIsAdmin} />
           )}
-          {activeView === 'my-schedule' && <AssistantSchedule schedule={scenarioSchedule} user={effectiveProfile} settings={managerSettings} />}
-          {activeView === 'admin-schedule' && effectiveIsAdmin && <AdminSchedule schedule={scenarioSchedule} allSchedule={schedule} users={users} settings={managerSettings} />}
+          {activeView === 'my-schedule' && <AssistantSchedule schedule={scenarioSchedule} breakOverrides={breakOverrides} user={effectiveProfile} settings={managerSettings} />}
+          {activeView === 'admin-schedule' && effectiveIsAdmin && <AdminSchedule schedule={scenarioSchedule} breakOverrides={breakOverrides} allSchedule={scheduleTasks} users={users} settings={managerSettings} />}
           {activeView === 'certificates' && canManageCertificates && (
             <CertificatesManager certificates={certificates} currentUserName={currentUserName} canManage={canManageCertificates} />
           )}

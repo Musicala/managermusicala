@@ -184,6 +184,6 @@ En la carpeta `import-templates` quedan ejemplos:
 ## 9. Notas importantes
 
 - Esta versión reemplaza `google.script.run` por servicios Firebase.
-- Las pausas activas se calculan desde el horario; no se guardan como registros propios.
+- Las pausas activas se calculan desde el horario. El administrador puede moverlas en Gestionar horario y guardar una excepción para la fecha seleccionada.
 - Para correos automáticos o notificaciones aunque la app esté cerrada, el siguiente paso debe ser Cloud Functions + Cloud Scheduler / Firebase Cloud Messaging.
 - Este proyecto no trae credenciales reales de Firebase. Deben agregarse en `.env`.

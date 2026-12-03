@@ -90,6 +90,10 @@ function finalizeBlock(block) {
 // Devuelve hasta MAX_ACTIVE_BREAKS_PER_DAY minutos de inicio de pausa, ya validados
 // contra almuerzo, cierre de jornada, bloques cortos y transiciones de bloque.
 export function generateSmartActiveBreaks(scheduleBlocks, workdayStart, workdayEnd, lunchBlock, rules = resolveBreakRules()) {
+  return placeActiveBreaks(scheduleBlocks, workdayStart, workdayEnd, lunchBlock, rules).map(item => item.minute);
+}
+
+function placeActiveBreaks(scheduleBlocks, workdayStart, workdayEnd, lunchBlock, rules) {
   if (!scheduleBlocks?.length || !Number.isFinite(workdayStart) || !Number.isFinite(workdayEnd)) return [];
 
   const transitions = collectTransitions(scheduleBlocks);
@@ -120,13 +124,13 @@ export function generateSmartActiveBreaks(scheduleBlocks, workdayStart, workdayE
   }
 
   const breaks = [];
-  windows.forEach(window => {
+  windows.forEach((window, breakIndex) => {
     if (breaks.length >= rules.maxBreaksPerDay) return;
     const minute = placeBreakInWindow(window, scheduleBlocks, transitions, rules);
-    if (minute !== null && !breaks.includes(minute)) breaks.push(minute);
+    if (minute !== null && !breaks.some(item => item.minute === minute)) breaks.push({ minute, breakIndex });
   });
 
-  return breaks.sort((a, b) => a - b).slice(0, rules.maxBreaksPerDay);
+  return breaks.sort((a, b) => a.minute - b.minute).slice(0, rules.maxBreaksPerDay);
 }
 
 function collectTransitions(blocks) {
@@ -184,7 +188,7 @@ function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
 }
 
-export function calculateBreaks(scheduleItems, assistantIdentity, day = getTodayName(), config = {}) {
+export function calculateBreaks(scheduleItems, assistantIdentity, day = getTodayName(), config = {}, overrides = [], scheduleDate = '') {
   const identityKeys = buildAssistantIdentityKeys(assistantIdentity);
   const target = identityKeys[0] || 'asistente';
   const assistantName = typeof assistantIdentity === 'string'
@@ -215,14 +219,29 @@ export function calculateBreaks(scheduleItems, assistantIdentity, day = getToday
   const lunchBlock = lunchRanges.find(range => Number.isFinite(range.start) && Number.isFinite(range.end)) || null;
 
   const rules = resolveBreakRules(config);
-  const breakMinutes = generateSmartActiveBreaks(blocks, workdayStart, workdayEnd, lunchBlock, rules);
+  const automaticBreaks = placeActiveBreaks(blocks, workdayStart, workdayEnd, lunchBlock, rules);
+  const scenario = normalizeText(config.activeScenario || 'normal').toLowerCase();
+  const dayOverrides = overrides.filter(item =>
+    item.scheduleDate === scheduleDate && item.scenario === scenario && item.assistantKey === target
+  );
 
-  return breakMinutes.map(minute => {
-    const time = minutesToTime(minute);
+  return automaticBreaks.map(({ minute, breakIndex }) => {
+    const automaticStartTime = minutesToTime(minute);
+    const override = dayOverrides.find(item => item.breakIndex === breakIndex);
+    const time = override?.startTime || automaticStartTime;
     const blockIndex = blocks.findIndex(block => minute >= block.start && minute <= block.end);
     const block = blocks[blockIndex] || blocks[0];
     return {
-      id: `AUTO-${dayNorm}-${target}-${time}`,
+      id: `active-break-${scheduleDate}-${encodeURIComponent(scenario)}-${encodeURIComponent(target)}-${breakIndex}`,
+      scheduleDate,
+      scenario,
+      assistantKey: target,
+      breakIndex,
+      automaticStartTime,
+      durationMinutes: rules.breakDuration,
+      workdayStart,
+      workdayEnd,
+      lunchRanges,
       type: 'break',
       day: dayNorm,
       startTime: time,

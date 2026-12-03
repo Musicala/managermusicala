@@ -22,6 +22,20 @@ export function listenSchedule(callback) {
   });
 }
 
+export async function saveActiveBreakOverride(item, startTime) {
+  if (!db) throw new Error('Firebase no está disponible.');
+  const { id, scheduleDate, scenario, assistantKey, breakIndex } = item;
+  const ref = appDoc(db, 'schedule', id);
+  if (startTime === item.automaticStartTime) {
+    await deleteDoc(ref);
+    return;
+  }
+  await setDoc(ref, {
+    type: 'activeBreakOverride', scheduleDate, scenario, assistantKey, breakIndex,
+    startTime, updatedAt: serverTimestamp()
+  });
+}
+
 export function normalizeSchedulePayload(input) {
   const day = normalizeDay(input.day || input.dia);
   const startTime = normalizeTime(input.startTime || input.horaInicio);
