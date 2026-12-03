@@ -297,3 +297,13 @@ export function collectAdminBreakReminders(schedule, assistants, day, settings, 
   }
   return [...reminders.values()];
 }
+
+export function getActiveBreakReminders(breaks, minute) {
+  return breaks.filter(item => {
+    const start = timeToMinutes(item.startTime);
+    return minute >= start && minute < start + Math.max(1, item.durationMinutes);
+  }).map(target => ({
+    target,
+    key: JSON.stringify(['assistant-break', target.scheduleDate, target.id, target.startTime])
+  }));
+}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Coffee, Timer } from 'lucide-react';
-import { calculateBreaks, collectAdminBreakReminders, isLunchItem } from '../utils/breaks';
+import { calculateBreaks, collectAdminBreakReminders, getActiveBreakReminders, isLunchItem } from '../utils/breaks';
 import { weekDateForDay } from '../services/scheduleService';
 import { getTodayName, nowMinutes, timeToMinutes, durationLabel } from '../utils/time';
 import { scheduleItemMatchesAssistant } from '../utils/normalize';
@@ -8,6 +8,7 @@ import { assetUrl } from '../utils/assets';
 
 export default function ScheduleWidget({ schedule, assistants = [], breakOverrides, user, settings = {} }) {
   const lastAdminReminder = useRef({ scope: null, keys: new Set() });
+  const assistantBreakReminder = useRef({ scope: null, keys: new Set() });
   const [tick, setTick] = useState(Date.now());
   const [inAppNotifications, setInAppNotifications] = useState(() => readStoredNotifications(user));
   const [notificationPermission, setNotificationPermission] = useState(() => {
@@ -16,8 +17,15 @@ export default function ScheduleWidget({ schedule, assistants = [], breakOverrid
   });
 
   useEffect(() => {
-    const timer = window.setInterval(() => setTick(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
+    const refreshTime = () => setTick(Date.now());
+    const timer = window.setInterval(refreshTime, 15_000);
+    window.addEventListener('focus', refreshTime);
+    document.addEventListener('visibilitychange', refreshTime);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshTime);
+      document.removeEventListener('visibilitychange', refreshTime);
+    };
   }, []);
 
   async function requestNotificationPermission() {
@@ -83,6 +91,38 @@ export default function ScheduleWidget({ schedule, assistants = [], breakOverrid
   }, [assistants, breakOverrides, data.day, data.currentMinute, schedule, settings, tick, user]);
 
   useEffect(() => {
+    if (user?.role !== 'asistente' || !settings.notificationsEnabled) return;
+    const date = weekDateForDay(data.day, new Date(tick));
+    const storageKey = `${notificationStorageKey(user)}:activeBreaks`;
+    const scope = `${storageKey}:${date}`;
+    if (assistantBreakReminder.current.scope !== scope) {
+      assistantBreakReminder.current = { scope, keys: readDeliveredBreaks(storageKey, date) };
+    }
+
+    const { keys } = assistantBreakReminder.current;
+    for (const { target, key } of getActiveBreakReminders(data.breaks, data.currentMinute)) {
+      if (keys.has(key)) continue;
+      keys.add(key);
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify({ date, keys: [...keys] }));
+      } catch {
+        // El registro en memoria evita repeticiones en esta sesión.
+      }
+      deliverNotification({
+        key,
+        target,
+        type: 'break',
+        message: buildNotificationMessage(settings, 'break', target, data, 0),
+        settings,
+        user,
+        addInAppNotification: notification => {
+          setInAppNotifications(current => storeNotifications(user, [notification, ...current]));
+        }
+      });
+    }
+  }, [data, tick, settings, user]);
+
+  useEffect(() => {
     if (user?.role === 'admin' || !settings.notificationsEnabled) return;
 
     const startLead = Number(settings.taskStartMinutesBefore || 5);
@@ -97,31 +137,26 @@ export default function ScheduleWidget({ schedule, assistants = [], breakOverrid
     const notifyDayEnd = data.lastTask && dayEndMinute === data.currentMinute;
     const notifyTask = data.nextTask && nextTaskMinute - data.currentMinute === startLead;
     const notifyChange = data.current && data.nextTask && currentEndMinute - data.currentMinute === changeLead;
-    const notifyBreak = data.nextBreak && timeToMinutes(data.nextBreak.startTime) - data.currentMinute === 0;
     const type = notifyLunch
       ? 'lunch'
       : notifyDayEnd
         ? 'dayEnd'
         : notifyDayStart
           ? 'dayStart'
-          : notifyBreak
-            ? 'break'
-            : notifyChange
-              ? 'taskChange'
-              : notifyTask
-                ? 'taskStart'
-                : '';
+          : notifyChange
+            ? 'taskChange'
+            : notifyTask
+              ? 'taskStart'
+              : '';
     const target = notifyLunch
       ? data.lunch
       : notifyDayEnd
         ? { ...data.lastTask, startTime: data.lastTask.endTime, task: data.lastTask.task || 'Jornada' }
         : notifyDayStart
           ? data.firstTask
-          : notifyBreak
-            ? data.nextBreak
-            : notifyChange || notifyTask
-              ? data.nextTask
-              : null;
+          : notifyChange || notifyTask
+            ? data.nextTask
+            : null;
     if (!target) return;
 
     const key = `${type}-${target.id || target.task}-${target.startTime}-${data.day}`;
@@ -330,6 +365,16 @@ function NotificationStack({ notifications, onDismiss }) {
       ))}
     </div>
   );
+}
+
+function readDeliveredBreaks(storageKey, date) {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(storageKey));
+    if (stored?.date === date && Array.isArray(stored.keys)) return new Set(stored.keys);
+  } catch {
+    // Un registro inaccesible no impide mostrar los avisos.
+  }
+  return new Set();
 }
 
 function readStoredNotifications(user) {
