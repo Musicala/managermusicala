@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Briefcase, Trash2, X } from 'lucide-react';
+import { Briefcase, Copy, Trash2, X } from 'lucide-react';
 import { DAYS, normalizeText } from '../utils/normalize';
 import { minutesToTime, timeToMinutes } from '../utils/time';
 
@@ -11,7 +11,7 @@ function addMinutesToTime(time, minutes) {
   return minutesToTime((start + Number(minutes || 0)) % (24 * 60));
 }
 
-export default function TaskModal({ task, assistants, templates = [], getJornada, onClose, onSave, onDelete, saving }) {
+export default function TaskModal({ task, assistants, templates = [], getJornada, onClose, onSave, onDelete, onCopy, saving }) {
   const [form, setForm] = useState({
     id: task?.id || '',
     day: task?.day || 'Lunes',
@@ -215,6 +215,7 @@ export default function TaskModal({ task, assistants, templates = [], getJornada
         </div>
 
         <div className="modal-actions">
+          {onCopy && <button type="button" className="btn ghost" disabled={saving} onClick={() => onCopy(task)}><Copy size={17} /> Copiar tarea</button>}
           {onDelete && <button type="button" className="btn danger" onClick={() => onDelete(task)}><Trash2 size={17} /> Eliminar</button>}
           <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
           <button className="btn primary" disabled={saving}>{saving ? 'Guardando...' : 'Guardar'}</button>

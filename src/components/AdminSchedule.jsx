@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Briefcase, CheckCircle2, Circle, Clock, Copy, Link2, Plus, Wand2 } from 'lucide-react';
+import { Briefcase, CheckCircle2, Circle, ClipboardPaste, Clock, Copy, Link2, Plus, Wand2 } from 'lucide-react';
 import { createScheduleDateOverride, deleteScheduleDateOverride, deleteScheduleTask, deleteScheduleTasks, duplicateScheduleDay, saveActiveBreakOverride, saveScheduleTask, shiftScheduleTasks, weekDateForDay } from '../services/scheduleService';
 import { DEFAULT_MANAGER_SETTINGS, listenTaskTemplates, saveManagerSettings } from '../services/managerConfigService';
 import { connectHub, hubScheduleForDay, listenHubSchedules, listenHubUser, matchHubMember } from '../services/hubService';
@@ -12,6 +12,8 @@ import TaskModal from './TaskModal';
 export default function AdminSchedule({ schedule, allSchedule, breakOverrides, users, settings }) {
   const [day, setDay] = useState(() => DAYS[new Date().getDay() === 0 ? 6 : new Date().getDay() - 1] || 'Lunes');
   const [editing, setEditing] = useState(null);
+  const [copiedTask, setCopiedTask] = useState(null);
+  const [pasting, setPasting] = useState(false);
   const [editingBreak, setEditingBreak] = useState(null);
   const [breakTime, setBreakTime] = useState('');
   const [breakError, setBreakError] = useState('');
@@ -781,6 +783,34 @@ export default function AdminSchedule({ schedule, allSchedule, breakOverrides, u
     }
   }
 
+  function handleCopyTask(task) {
+    setCopiedTask(task);
+    setEditing(null);
+    setError('');
+    setNotice(`Tarea copiada. Pulsa «Pegar tarea» para agregar «${task.task}» al horario.`);
+  }
+
+  async function handlePasteTask() {
+    if (!copiedTask || pasting) return;
+    setPasting(true);
+    setError('');
+    setNotice('');
+    try {
+      await saveScheduleTask({
+        ...copiedTask,
+        day,
+        scenario: activeScenario,
+        scheduleDate: isDateOverride ? selectedDate : '',
+        fecha: ''
+      }, { createCopy: true });
+      setNotice(`Se pegó «${copiedTask.task}». Arrastra la copia para cambiar su hora.`);
+    } catch (err) {
+      setError(err.message || 'No se pudo pegar la tarea.');
+    } finally {
+      setPasting(false);
+    }
+  }
+
   async function handleDelete(task) {
     if (!task?.id) return;
     const ok = window.confirm(`¿Eliminar la tarea "${task.task}"?`);
@@ -965,6 +995,11 @@ export default function AdminSchedule({ schedule, allSchedule, breakOverrides, u
             </button>
           ) : (
             <span className="hub-chip ok" title={`Conectado como ${hubUser}`}>Hub ✓</span>
+          )}
+          {copiedTask && (
+            <button type="button" className="btn ghost" onClick={handlePasteTask} disabled={pasting || savingScenario || savingDateMode}>
+              <ClipboardPaste size={18} /> {pasting ? 'Pegando…' : 'Pegar tarea'}
+            </button>
           )}
           <button className="btn primary" onClick={() => setEditing({ day, scenario: settings?.activeScenario || 'normal', scheduleDate: isDateOverride ? selectedDate : '' })}><Plus size={18} /> Nueva tarea</button>
         </div>
@@ -1333,6 +1368,7 @@ export default function AdminSchedule({ schedule, allSchedule, breakOverrides, u
           onClose={() => setEditing(null)}
           onSave={handleSave}
           onDelete={editing.id ? handleDelete : null}
+          onCopy={editing.id ? handleCopyTask : null}
           saving={saving}
         />
       )}

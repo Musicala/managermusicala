@@ -1,5 +1,6 @@
 import {
   deleteDoc,
+  doc,
   getDocs,
   onSnapshot,
   query,
@@ -114,19 +115,21 @@ export async function deleteScheduleDateOverride(tasks) {
   await batch.commit();
 }
 
-export async function saveScheduleTask(input) {
+export async function saveScheduleTask(input, { createCopy = false } = {}) {
   if (!db) throw new Error('Firebase no está disponible.');
   const payload = normalizeSchedulePayload(input);
   if (!payload.assistantName && !payload.assistantEmail) throw new Error('La tarea necesita asistente.');
   if (!payload.task) throw new Error('La tarea necesita nombre.');
 
-  const id = normalizeText(input.id) || scheduleDocId(payload);
-  await setDoc(appDoc(db, 'schedule', id), {
+  const ref = createCopy
+    ? doc(appCollection(db, 'schedule'))
+    : appDoc(db, 'schedule', normalizeText(input.id) || scheduleDocId(payload));
+  await setDoc(ref, {
     ...payload,
-    createdAt: input.createdAt || serverTimestamp(),
+    createdAt: (!createCopy && input.createdAt) || serverTimestamp(),
     updatedAt: serverTimestamp()
   }, { merge: true });
-  return id;
+  return ref.id;
 }
 
 // Conserva el vínculo de horarios antiguos cuando cambia el nombre visible de
