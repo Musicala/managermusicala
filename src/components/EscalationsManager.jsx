@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Eye, MessageSquarePlus, Plus, Save, Search, Trash2, X } from 'lucide-react';
 import {
   ESCALATION_CHANNELS,
@@ -53,6 +53,8 @@ const STATUS_ORDER = ESCALATION_STATUSES.reduce((order, status, index) => {
 
 export default function EscalationsManager({ escalations, users = [], settings = {}, currentUserName, canManage }) {
   const [draft, setDraft] = useState(EMPTY_ESCALATION);
+  const [createOpen, setCreateOpen] = useState(false);
+  const createToggle = useRef(null);
   const [filters, setFilters] = useState({ search: '', type: '', status: '', priority: '', sort: 'status' });
   const [selected, setSelected] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -121,6 +123,8 @@ export default function EscalationsManager({ escalations, users = [], settings =
     try {
       await saveEscalation(draft, currentUserName);
       setDraft(EMPTY_ESCALATION);
+      setCreateOpen(false);
+      createToggle.current?.focus();
       setMessage('Caso registrado.');
     } catch (error) {
       setMessage(error.message || 'No se pudo guardar el caso.');
@@ -272,21 +276,39 @@ export default function EscalationsManager({ escalations, users = [], settings =
         </div>
 
         {canManage && (
-          <form className="certificate-form" onSubmit={handleCreate}>
-            <div className="form-grid escalation-fields">
-              <EscalationFields
-                value={draft}
-                onChange={(field, value) => setDraft(current => ({ ...current, [field]: value }))}
-                responsibleOptions={responsibleOptions}
-                compact
-              />
-            </div>
-            <div className="right-actions">
-              <button className="btn primary" disabled={saving}>
-                <Plus size={17} /> {saving ? 'Guardando...' : 'Registrar caso'}
-              </button>
-            </div>
-          </form>
+          <div className="right-actions escalation-create-actions">
+            <button
+              ref={createToggle}
+              className="btn"
+              type="button"
+              aria-expanded={createOpen}
+              aria-controls="escalation-create-form"
+              onClick={() => setCreateOpen(open => !open)}
+            >
+              {createOpen ? <X size={17} /> : <Plus size={17} />}
+              {createOpen ? 'Ocultar formulario' : 'Agregar caso'}
+            </button>
+          </div>
+        )}
+
+        {canManage && (
+          <div id="escalation-create-form" hidden={!createOpen}>
+            <form className="certificate-form" onSubmit={handleCreate}>
+              <div className="form-grid escalation-fields">
+                <EscalationFields
+                  value={draft}
+                  onChange={(field, value) => setDraft(current => ({ ...current, [field]: value }))}
+                  responsibleOptions={responsibleOptions}
+                  compact
+                />
+              </div>
+              <div className="right-actions">
+                <button className="btn primary" disabled={saving}>
+                  <Plus size={17} /> {saving ? 'Guardando...' : 'Registrar caso'}
+                </button>
+              </div>
+            </form>
+          </div>
         )}
 
         <div className="certificate-table-wrap">
